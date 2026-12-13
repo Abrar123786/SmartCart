@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="280" viewBox="0 0 320 280">
+  <defs>
+    <radialGradient id="bg-sc-046" cx="50%" cy="45%" r="60%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#fef2f2"/>
+    </radialGradient>
+  </defs>
+  <rect width="320" height="280" rx="20" fill="url(#bg-sc-046)"/>
+  
+      <ellipse cx="160" cy="235" rx="76" ry="12" fill="#0f172a" opacity="0.08"/>
+      <g>
+        <path d="M126 112 C95 112 78 142 84 180 C90 218 112 232 132 226 C142 223 148 223 158 226 C178 232 200 218 206 180 C212 142 195 112 164 112 C152 112 147 118 145 118 C143 118 138 112 126 112 Z" fill="#dc2626"/>
+        <path d="M126 112 C104 114 90 138 94 174 C98 200 112 216 125 220 C114 195 112 152 130 120 Z" fill="#ef4444" opacity="0.7"/>
+        <ellipse cx="114" cy="146" rx="10" ry="20" transform="rotate(-18 114 146)" fill="#fca5a5" opacity="0.5"/>
+        <path d="M145 118 Q147 92 158 84" stroke="#78350f" stroke-width="5" stroke-linecap="round" fill="none"/>
+        <path d="M148 96 Q175 80 184 102 Q165 114 148 96 Z" fill="#16a34a"/>
+      </g>
+      <g transform="translate(52, 24) scale(0.72)">
+        <path d="M126 112 C95 112 78 142 84 180 C90 218 112 232 132 226 C142 223 148 223 158 226 C178 232 200 218 206 180 C212 142 195 112 164 112 C152 112 147 118 145 118 C143 118 138 112 126 112 Z" fill="#b91c1c"/>
+        <ellipse cx="116" cy="148" rx="9" ry="18" transform="rotate(-18 116 148)" fill="#fca5a5" opacity="0.4"/>
+        <path d="M145 118 Q147 95 156 88" stroke="#78350f" stroke-width="5" stroke-linecap="round" fill="none"/>
+      </g>
+    
+</svg>

@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="440" viewBox="0 0 600 440">
+  <defs>
+    <radialGradient id="heroBg" cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#dcfce7"/>
+    </radialGradient>
+  </defs>
+  <rect width="600" height="440" rx="32" fill="url(#heroBg)"/>
+  <circle cx="480" cy="90" r="68" fill="#bbf7d0" opacity="0.55"/>
+  <circle cx="115" cy="350" r="54" fill="#fef08a" opacity="0.6"/>
+
+  <!-- Soft table shadow -->
+  <ellipse cx="300" cy="376" rx="205" ry="20" fill="#0f172a" opacity="0.08"/>
+
+  <!-- Glass milk bottle -->
+  <g transform="translate(150, 96)">
+    <rect x="18" y="0" width="32" height="14" rx="4" fill="#15803d"/>
+    <path d="M16 14 L52 14 L64 56 L64 176 Q64 188 52 188 L16 188 Q4 188 4 176 L4 56 Z" fill="#ffffff" stroke="#cbd5e1" stroke-width="3"/>
+    <rect x="8" y="76" width="52" height="62" rx="6" fill="#eff6ff"/>
+    <text x="34" y="106" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" font-weight="800" fill="#1d4ed8">FRESH</text>
+    <text x="34" y="122" text-anchor="middle" font-family="Inter,sans-serif" font-size="10" font-weight="700" fill="#0284c7">MILK</text>
+  </g>
+
+  <!-- Artisan bread loaf -->
+  <g transform="translate(232, 134)">
+    <path d="M12 68 Q12 16 74 16 Q136 16 136 68 L136 138 Q136 150 124 150 L24 150 Q12 150 12 138 Z" fill="#d97706"/>
+    <path d="M24 54 Q74 36 124 54" stroke="#fef3c7" stroke-width="6" stroke-linecap="round" fill="none" opacity="0.7"/>
+    <path d="M32 76 Q74 60 116 76" stroke="#fef3c7" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.55"/>
+  </g>
+
+  <!-- Leafy greens behind basket -->
+  <path d="M368 120 C338 140 335 195 372 225 C408 195 405 140 368 120 Z" fill="#16a34a"/>
+  <path d="M405 104 C372 130 370 192 405 225 C440 192 438 130 405 104 Z" fill="#22c55e"/>
+
+  <!-- Woven grocery crate / basket -->
+  <rect x="120" y="218" width="360" height="142" rx="22" fill="#f59e0b" stroke="#b45309" stroke-width="4"/>
+  <rect x="114" y="206" width="372" height="32" rx="14" fill="#fbbf24" stroke="#b45309" stroke-width="4"/>
+  <line x1="175" y1="238" x2="175" y2="360" stroke="#b45309" stroke-width="3" opacity="0.35"/>
+  <line x1="235" y1="238" x2="235" y2="360" stroke="#b45309" stroke-width="3" opacity="0.35"/>
+  <line x1="300" y1="238" x2="300" y2="360" stroke="#b45309" stroke-width="3" opacity="0.35"/>
+  <line x1="365" y1="238" x2="365" y2="360" stroke="#b45309" stroke-width="3" opacity="0.35"/>
+  <line x1="425" y1="238" x2="425" y2="360" stroke="#b45309" stroke-width="3" opacity="0.35"/>
+
+  <!-- Apples & tomatoes in front -->
+  <circle cx="176" cy="200" r="32" fill="#ef4444"/>
+  <ellipse cx="166" cy="188" rx="8" ry="12" transform="rotate(-20 166 188)" fill="#fca5a5" opacity="0.45"/>
+  <path d="M176 168 Q182 154 190 152" stroke="#15803d" stroke-width="4" stroke-linecap="round" fill="none"/>
+
+  <circle cx="242" cy="205" r="28" fill="#16a34a"/>
+  <ellipse cx="232" cy="194" rx="7" ry="10" transform="rotate(-20 232 194)" fill="#bbf7d0" opacity="0.5"/>
+
+  <circle cx="418" cy="202" r="30" fill="#dc2626"/>
+  <path d="M418 172 L410 162 L418 166 L427 160 L422 172 Z" fill="#15803d"/>
+
+  <!-- Basket SmartCart Badge -->
+  <rect x="232" y="274" width="136" height="44" rx="12" fill="#ffffff"/>
+  <text x="300" y="302" text-anchor="middle" font-family="Inter,sans-serif" font-size="16" font-weight="800" fill="#15803d">SmartCart</text>
+</svg>

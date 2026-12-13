@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <rect width="160" height="160" rx="24" fill="#eff6ff"/>
+  <circle cx="80" cy="72" r="42" fill="#bae6fd"/>
+  <rect x="38" y="122" width="84" height="22" rx="11" fill="#0284c7"/>
+  <text x="80" y="137" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" font-weight="800" fill="#ffffff">DAIRY</text>
+</svg>

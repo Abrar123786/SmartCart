@@ -1,0 +1,23 @@
+# Node.js
+node_modules/
+dist/
+.env
+.env.*
+
+# Java / Maven
+smartcart-automation/target/
+*.class
+
+# IDE
+.idea/
+.settings/
+.project
+.classpath/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
