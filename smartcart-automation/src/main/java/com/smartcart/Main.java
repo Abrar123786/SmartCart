@@ -22,14 +22,14 @@ import org.openqa.selenium.WebDriver;
 
 /**
  * Interactive entry point for SmartCart intelligent grocery shopping automation.
- * Supports four preference modes (PREMIUM, BUDGET, BRAND, BALANCED) via a console startup menu,
- * executes Selenium browser automation, verifies cart & localStorage persistence across refresh,
+ * Collects dynamic product names, per-item quantities, and shopping mode preferences from the user,
+ * executes Selenium browser automation across all four modes, verifies cart & localStorage persistence,
  * and leaves Chrome open on the Cart page for manual inspection.
  */
 public class Main {
 
     /**
-     * Configurable shopping requirement pairing a product search keyword with desired quantity.
+     * Value object pairing a product search keyword with desired quantity.
      */
     public record ShoppingRequirement(String keyword, int quantity) {
         public ShoppingRequirement {
@@ -43,16 +43,57 @@ public class Main {
     }
 
     /**
-     * Default grocery requirements and quantities retained independently from Selenium logic.
+     * Parses and validates a comma-separated list of product names.
+     * Rejects empty lists and blank entries between commas while deduplicating case-insensitively.
+     *
+     * @param rawInput comma-separated user input (e.g. "Atta, Rice, Cooking Oil, Sugar")
+     * @return ordered list of trimmed product names
+     * @throws IllegalArgumentException if input is empty or contains blank product names
      */
-    public static Map<String, Integer> getDefaultRequirementsMap() {
-        Map<String, Integer> requirements = new LinkedHashMap<>();
-        requirements.put("Atta", 1);
-        requirements.put("Milk", 2);
-        requirements.put("Sugar", 1);
-        requirements.put("Rice", 1);
-        requirements.put("Tea", 1);
-        return requirements;
+    public static List<String> parseProductNames(String rawInput) {
+        if (rawInput == null || rawInput.trim().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Shopping list cannot be empty. Please enter at least one product name.");
+        }
+
+        String[] segments = rawInput.split(",", -1);
+        Map<String, String> uniqueOrdered = new LinkedHashMap<>();
+        for (String segment : segments) {
+            String trimmed = segment.trim();
+            if (trimmed.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "Empty product name found. Please enter valid product names separated by commas.");
+            }
+            uniqueOrdered.putIfAbsent(trimmed.toLowerCase(Locale.ROOT), trimmed);
+        }
+
+        if (uniqueOrdered.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Shopping list cannot be empty. Please enter at least one product name.");
+        }
+        return List.copyOf(uniqueOrdered.values());
+    }
+
+    /**
+     * Parses a quantity string and ensures it is a positive integer (>= 1).
+     *
+     * @param rawQuantity raw console input
+     * @return Optional containing the positive integer, or empty if invalid
+     */
+    public static Optional<Integer> parsePositiveQuantity(String rawQuantity) {
+        if (rawQuantity == null) {
+            return Optional.empty();
+        }
+        String trimmed = rawQuantity.trim();
+        if (!trimmed.matches("\\d+")) {
+            return Optional.empty();
+        }
+        try {
+            int parsed = Integer.parseInt(trimmed);
+            return parsed > 0 ? Optional.of(parsed) : Optional.empty();
+        } catch (NumberFormatException ex) {
+            return Optional.empty();
+        }
     }
 
     /**
@@ -63,10 +104,76 @@ public class Main {
     }
 
     /**
-     * Displays the interactive startup menu, validates choice (1-4) and optional brand input,
-     * and returns populated {@link ShoppingPreferences}.
+     * Prompts the user for comma-separated product names until valid input is entered.
      */
-    public static ShoppingPreferences promptForPreferences(Scanner scanner, PrintStream out) {
+    public static List<String> promptForProductNames(Scanner scanner, PrintStream out) {
+        out.println("========== SMARTCART AUTOMATION ==========");
+        out.println();
+        out.println("Enter the products you want to purchase.");
+        out.println();
+
+        while (true) {
+            out.println("Enter product names separated by commas:");
+            out.println("Example: Atta, Rice, Cooking Oil, Sugar");
+            out.print("> ");
+            if (!scanner.hasNextLine()) {
+                throw new IllegalStateException("No console input available for product list.");
+            }
+            String raw = scanner.nextLine();
+            try {
+                return parseProductNames(raw);
+            } catch (IllegalArgumentException ex) {
+                out.println("Invalid input: " + ex.getMessage());
+                out.println();
+            }
+        }
+    }
+
+    /**
+     * Prompts the user for a positive integer quantity for each requested product.
+     */
+    public static Map<String, Integer> promptForProductQuantities(
+            Scanner scanner,
+            PrintStream out,
+            List<String> productNames) {
+        if (productNames == null || productNames.isEmpty()) {
+            throw new IllegalArgumentException("Product list must not be empty.");
+        }
+
+        Map<String, Integer> requirements = new LinkedHashMap<>();
+        out.println();
+        for (String productName : productNames) {
+            out.println("Product: " + productName);
+            Integer validQty = null;
+            while (validQty == null) {
+                out.print("Quantity: ");
+                if (!scanner.hasNextLine()) {
+                    throw new IllegalStateException(
+                            "No console input available for quantity of '" + productName + "'.");
+                }
+                String rawQty = scanner.nextLine();
+                Optional<Integer> parsed = parsePositiveQuantity(rawQty);
+                if (parsed.isPresent()) {
+                    validQty = parsed.get();
+                } else {
+                    out.println("Invalid quantity '" + rawQty.trim()
+                            + "'. Please enter a positive whole number (1 or greater).");
+                }
+            }
+            out.println();
+            requirements.put(productName, validQty);
+        }
+        return requirements;
+    }
+
+    /**
+     * Displays the interactive shopping mode menu, validates choice (1-4) and optional brand input,
+     * and returns the selected {@link ShoppingPreferences} for the given requirements.
+     */
+    public static ShoppingPreferences promptForModeAndPreferences(
+            Scanner scanner,
+            PrintStream out,
+            Map<String, Integer> requirements) {
         printStartupMenu(out);
 
         ShoppingMode selectedMode = null;
@@ -100,7 +207,16 @@ public class Main {
             }
         }
 
-        return new ShoppingPreferences(selectedMode, preferredBrand, getDefaultRequirementsMap());
+        return new ShoppingPreferences(selectedMode, preferredBrand, requirements);
+    }
+
+    /**
+     * Collects dynamic product list, quantities, shopping mode, and optional preferred brand.
+     */
+    public static ShoppingPreferences promptForPreferences(Scanner scanner, PrintStream out) {
+        List<String> productNames = promptForProductNames(scanner, out);
+        Map<String, Integer> requirements = promptForProductQuantities(scanner, out, productNames);
+        return promptForModeAndPreferences(scanner, out, requirements);
     }
 
     public static void main(String[] args) {
@@ -138,7 +254,7 @@ public class Main {
 
             ProductsPage productsPage = new ProductsPage(driver);
             Map<String, Integer> selectedQuantitiesById = new LinkedHashMap<>();
-            List<String> skippedRequirements = new ArrayList<>();
+            List<String> unavailableProducts = new ArrayList<>();
 
             for (Map.Entry<String, Integer> entry : preferences.getProductRequirements().entrySet()) {
                 String keyword = entry.getKey();
@@ -146,6 +262,18 @@ public class Main {
 
                 productsPage.searchProduct(keyword);
                 List<Product> candidates = productsPage.getAllProducts();
+
+                if (candidates.isEmpty()) {
+                    System.out.println("----------------------------------------------------");
+                    System.out.println("PRODUCT UNAVAILABLE: " + keyword.toUpperCase(Locale.ROOT));
+                    System.out.println("----------------------------------------------------");
+                    System.out.println("No matching products were found on SmartCart for '" + keyword + "'.");
+                    System.out.println("Skipping '" + keyword + "' without substituting an unrelated product.");
+                    System.out.println();
+                    unavailableProducts.add(keyword + " (no matching results)");
+                    continue;
+                }
+
                 List<ScoredProduct> ranked = selectionService.rankProductsForMode(
                         preferences.getMode(),
                         candidates,
@@ -161,13 +289,18 @@ public class Main {
                 if (winnerOpt.isEmpty()) {
                     String skipMessage = (preferences.getMode() == ShoppingMode.BRAND)
                             ? String.format(
-                                    "No product from preferred brand '%s' is available for '%s'. Skipping requirement.",
+                                    "No product from preferred brand '%s' is available for '%s'. Skipping without substitution.",
                                     preferences.getPreferredBrand(),
                                     keyword)
-                            : String.format("No eligible product found for '%s'. Skipping requirement.", keyword);
+                            : String.format(
+                                    "Product '%s' is currently unavailable (out of stock or invalid). Skipping without substitution.",
+                                    keyword);
                     System.out.println(skipMessage);
                     System.out.println();
-                    skippedRequirements.add(keyword);
+                    unavailableProducts.add(keyword
+                            + (preferences.getMode() == ShoppingMode.BRAND
+                                    ? " (unavailable for brand '" + preferences.getPreferredBrand() + "')"
+                                    : " (unavailable / out of stock)"));
                     continue;
                 }
 
@@ -185,9 +318,10 @@ public class Main {
 
             if (selectedQuantitiesById.isEmpty()) {
                 System.out.println("----------------------------------------------------");
-                System.out.println("No products matched your shopping preferences. Cart remains empty.");
-                System.out.println("Skipped requirements: " + skippedRequirements);
+                System.out.println("No products from your shopping list were added to the cart.");
+                System.out.println("Unavailable / Skipped items: " + unavailableProducts);
                 System.out.println("----------------------------------------------------");
+                System.out.println("Chrome browser kept open at http://localhost:5173/ for inspection.");
                 System.exit(0);
                 return;
             }
@@ -213,7 +347,7 @@ public class Main {
             List<CartItem> storedItems = cartPage.getCartItemsFromLocalStorage();
             verifyLocalStorageContents(selectedQuantitiesById, storedItems, subtotal);
 
-            printFinalCartReport(preferences, cartItems, skippedRequirements, subtotal, deliveryCharge, cartTotal, localStorageJson);
+            printFinalCartReport(preferences, cartItems, unavailableProducts, subtotal, deliveryCharge, cartTotal, localStorageJson);
 
             // Keep detached Chrome open at http://localhost:5173/cart without clearing localStorage
             System.exit(0);
@@ -234,7 +368,7 @@ public class Main {
         out.println("Choose your shopping preference:");
         out.println();
         for (ShoppingMode mode : ShoppingMode.values()) {
-            out.println(mode.getMenuOption() + ". " + mode.getDisplayName() + (mode == ShoppingMode.BRAND ? " PREFERENCE" : " SHOPPING"));
+            out.println(mode.getMenuOption() + ". " + mode.getDisplayName());
             out.println("   " + mode.getDescription());
             out.println();
         }
@@ -395,7 +529,7 @@ public class Main {
     private static void printFinalCartReport(
             ShoppingPreferences preferences,
             List<CartItem> cartItems,
-            List<String> skippedRequirements,
+            List<String> unavailableProducts,
             double subtotal,
             double deliveryCharge,
             double cartTotal,
@@ -416,8 +550,8 @@ public class Main {
             System.out.println();
         }
 
-        if (!skippedRequirements.isEmpty()) {
-            System.out.println("Skipped Requirements (not available in selected brand): " + skippedRequirements);
+        if (!unavailableProducts.isEmpty()) {
+            System.out.println("Skipped / Unavailable Products: " + unavailableProducts);
         }
         System.out.println("----------------------------------------------------");
         System.out.println("Total Products: " + cartItems.size());

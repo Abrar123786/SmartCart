@@ -86,8 +86,10 @@ public class ProductsPage {
             }
 
             String encoded = URLEncoder.encode(trimmedKeyword, StandardCharsets.UTF_8);
+            String percentEncoded = encoded.replace("+", "%20");
             wait.until(ExpectedConditions.or(
                     ExpectedConditions.urlContains("q=" + encoded),
+                    ExpectedConditions.urlContains("q=" + percentEncoded),
                     ExpectedConditions.urlContains("q=" + trimmedKeyword)));
             wait.until(ExpectedConditions.textToBePresentInElementLocated(PRODUCT_COUNT, trimmedKeyword));
             waitUntilLoaded();

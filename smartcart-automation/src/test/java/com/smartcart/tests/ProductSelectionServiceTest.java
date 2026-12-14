@@ -176,13 +176,70 @@ public class ProductSelectionServiceTest {
         ByteArrayOutputStream outBuffer = new ByteArrayOutputStream();
         PrintStream out = new PrintStream(outBuffer, true, StandardCharsets.UTF_8);
 
-        ShoppingPreferences prefs = Main.promptForPreferences(scanner, out);
+        java.util.Map<String, Integer> sampleRequirements = java.util.Map.of("Milk", 2, "Butter", 1);
+        ShoppingPreferences prefs = Main.promptForModeAndPreferences(scanner, out, sampleRequirements);
         String consoleText = outBuffer.toString(StandardCharsets.UTF_8);
 
         Assert.assertEquals(prefs.getMode(), ShoppingMode.BRAND);
         Assert.assertEquals(prefs.getPreferredBrand(), "Amul");
         Assert.assertTrue(consoleText.contains("Invalid choice"));
         Assert.assertTrue(consoleText.contains("Brand name cannot be empty"));
-        Assert.assertFalse(prefs.getProductRequirements().isEmpty());
+        Assert.assertEquals(prefs.getProductRequirements().get("Milk"), Integer.valueOf(2));
+    }
+
+    @Test(description = "Scenario 13: Dynamic product list parsing and quantity validation handle invalid inputs cleanly")
+    public void testDynamicProductListAndQuantityInputValidation() {
+        // Direct parsing checks
+        Assert.assertEquals(
+                Main.parseProductNames("Atta, Rice, Cooking Oil, Sugar"),
+                List.of("Atta", "Rice", "Cooking Oil", "Sugar"));
+        Assert.assertEquals(
+                Main.parseProductNames("  atta , Rice, ATTA "),
+                List.of("atta", "Rice"));
+
+        Assert.assertThrows(IllegalArgumentException.class, () -> Main.parseProductNames(null));
+        Assert.assertThrows(IllegalArgumentException.class, () -> Main.parseProductNames("   "));
+        Assert.assertThrows(IllegalArgumentException.class, () -> Main.parseProductNames("Atta, , Rice"));
+        Assert.assertThrows(IllegalArgumentException.class, () -> Main.parseProductNames("Atta, "));
+
+        Assert.assertTrue(Main.parsePositiveQuantity(null).isEmpty());
+        Assert.assertTrue(Main.parsePositiveQuantity("").isEmpty());
+        Assert.assertTrue(Main.parsePositiveQuantity("0").isEmpty());
+        Assert.assertTrue(Main.parsePositiveQuantity("-3").isEmpty());
+        Assert.assertTrue(Main.parsePositiveQuantity("1.5").isEmpty());
+        Assert.assertTrue(Main.parsePositiveQuantity("abc").isEmpty());
+        Assert.assertEquals(Main.parsePositiveQuantity(" 2 ").orElseThrow(), Integer.valueOf(2));
+
+        // Full interactive recovery:
+        // 1. Empty list -> "   "
+        // 2. Blank entry in list -> "Atta, , Rice"
+        // 3. Valid list -> "Atta, Rice, Cooking Oil"
+        // 4. Quantities: Atta ("0", "-1", "2"), Rice ("abc", "1"), Cooking Oil ("3")
+        // 5. Mode: "5" (invalid) -> "4" (BALANCED)
+        String simulatedFlow = String.join("\n",
+                "   ",
+                "Atta, , Rice",
+                "Atta, Rice, Cooking Oil",
+                "0", "-1", "2",
+                "abc", "1",
+                "3",
+                "5", "4") + "\n";
+
+        Scanner scanner = new Scanner(new ByteArrayInputStream(simulatedFlow.getBytes(StandardCharsets.UTF_8)));
+        ByteArrayOutputStream outBuffer = new ByteArrayOutputStream();
+        PrintStream out = new PrintStream(outBuffer, true, StandardCharsets.UTF_8);
+
+        ShoppingPreferences prefs = Main.promptForPreferences(scanner, out);
+        String consoleText = outBuffer.toString(StandardCharsets.UTF_8);
+
+        Assert.assertEquals(prefs.getMode(), ShoppingMode.BALANCED);
+        Assert.assertNull(prefs.getPreferredBrand());
+        Assert.assertEquals(prefs.getProductRequirements().size(), 3);
+        Assert.assertEquals(prefs.getProductRequirements().get("Atta"), Integer.valueOf(2));
+        Assert.assertEquals(prefs.getProductRequirements().get("Rice"), Integer.valueOf(1));
+        Assert.assertEquals(prefs.getProductRequirements().get("Cooking Oil"), Integer.valueOf(3));
+        Assert.assertTrue(consoleText.contains("Invalid input"));
+        Assert.assertTrue(consoleText.contains("Invalid quantity"));
+        Assert.assertTrue(consoleText.contains("Invalid choice"));
     }
 }
