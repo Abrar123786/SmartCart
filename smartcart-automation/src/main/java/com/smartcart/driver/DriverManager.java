@@ -1,40 +1,77 @@
 package com.smartcart.driver;
 
 import io.github.bonigarcia.wdm.WebDriverManager;
+import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.concurrent.locks.LockSupport;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
+import org.openqa.selenium.remote.RemoteWebDriver;
 import org.openqa.selenium.support.ui.WebDriverWait;
 
 /**
- * Centralizes Chrome browser configuration, WebDriver creation, and cleanup.
+ * Centralizes Chrome browser configuration, WebDriver creation (local or RemoteWebDriver), and cleanup.
  */
 public final class DriverManager {
 
     private static final Duration PAGE_LOAD_TIMEOUT = Duration.ofSeconds(30);
     private static final Duration DEFAULT_WAIT_TIMEOUT = Duration.ofSeconds(15);
+    private static final Duration REMOTE_READY_TIMEOUT = Duration.ofSeconds(45);
 
     private DriverManager() {
         // Utility class; prevent instantiation
     }
 
     /**
-     * Initializes Google Chrome using WebDriverManager for automated test runs.
+     * Returns the configured remote Selenium URL from {@code -Dselenium.remote.url}
+     * or environment variable {@code SELENIUM_REMOTE_URL}, or empty string for local mode.
+     */
+    public static String getRemoteSeleniumUrl() {
+        String sysProp = System.getProperty("selenium.remote.url", "").trim();
+        if (!sysProp.isBlank()) {
+            return sysProp;
+        }
+        String envVar = System.getenv("SELENIUM_REMOTE_URL");
+        return envVar == null ? "" : envVar.trim();
+    }
+
+    /**
+     * Returns true when Selenium is configured to connect to a remote WebDriver container.
+     */
+    public static boolean isRemoteExecution() {
+        return !getRemoteSeleniumUrl().isBlank();
+    }
+
+    /**
+     * Initializes Chrome (local ChromeDriver or RemoteWebDriver depending on environment configuration).
      *
-     * @return a configured Chrome WebDriver instance
+     * @return a configured WebDriver instance
      */
     public static WebDriver createChromeDriver() {
         return createChromeDriver(false);
     }
 
     /**
-     * Initializes Google Chrome using WebDriverManager and configures browser options.
+     * Initializes Chrome and configures browser options.
      *
-     * @param keepOpen true to detach Chrome so the browser window stays open after main() exits
-     * @return a configured Chrome WebDriver instance
+     * @param keepOpen true to keep Chrome open after main() exits (local detach; remote session stays open by skipping quit)
+     * @return a configured WebDriver instance
      */
     public static WebDriver createChromeDriver(boolean keepOpen) {
+        String remoteUrl = getRemoteSeleniumUrl();
+        if (!remoteUrl.isBlank()) {
+            return createRemoteChromeDriver(remoteUrl);
+        }
+        return createLocalChromeDriver(keepOpen);
+    }
+
+    private static WebDriver createLocalChromeDriver(boolean keepOpen) {
         WebDriverManager.chromedriver().setup();
 
         ChromeOptions options = new ChromeOptions();
@@ -61,10 +98,68 @@ public final class DriverManager {
         }
 
         WebDriver driver = new ChromeDriver(options);
+        configureTimeouts(driver);
+        return driver;
+    }
+
+    private static WebDriver createRemoteChromeDriver(String remoteUrl) {
+        URI remoteUri = URI.create(remoteUrl);
+        waitForRemoteSeleniumReady(remoteUri);
+
+        ChromeOptions options = new ChromeOptions();
+        options.addArguments("--no-sandbox");
+        options.addArguments("--disable-dev-shm-usage");
+        options.addArguments("--window-size=1920,1080");
+        options.addArguments("--remote-allow-origins=*");
+
+        try {
+            WebDriver driver = new RemoteWebDriver(remoteUri.toURL(), options);
+            configureTimeouts(driver);
+            return driver;
+        } catch (MalformedURLException ex) {
+            throw new IllegalArgumentException("Invalid SELENIUM_REMOTE_URL: '" + remoteUrl + "'", ex);
+        }
+    }
+
+    private static void waitForRemoteSeleniumReady(URI remoteUri) {
+        String base = remoteUri.toString().replaceAll("/+$", "");
+        if (base.endsWith("/wd/hub")) {
+            base = base.substring(0, base.length() - "/wd/hub".length());
+        }
+        URI statusUri = URI.create(base + "/status");
+
+        HttpClient client = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(5))
+                .build();
+        Instant deadline = Instant.now().plus(REMOTE_READY_TIMEOUT);
+        String lastError = "No response";
+
+        while (Instant.now().isBefore(deadline)) {
+            try {
+                HttpRequest request = HttpRequest.newBuilder(statusUri)
+                        .timeout(Duration.ofSeconds(5))
+                        .GET()
+                        .build();
+                HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+                if (response.statusCode() == 200 && response.body() != null
+                        && response.body().replaceAll("\\s+", "").contains("\"ready\":true")) {
+                    return;
+                }
+                lastError = "HTTP " + response.statusCode();
+            } catch (Exception ex) {
+                lastError = ex.getMessage();
+            }
+            LockSupport.parkNanos(500_000_000L);
+        }
+
+        throw new IllegalStateException(
+                "Timed out waiting for Remote Selenium browser at " + statusUri + " (" + lastError + ").");
+    }
+
+    private static void configureTimeouts(WebDriver driver) {
         driver.manage().timeouts().pageLoadTimeout(PAGE_LOAD_TIMEOUT);
         // Keep implicit wait at zero so explicit WebDriverWait remains predictable
         driver.manage().timeouts().implicitlyWait(Duration.ZERO);
-        return driver;
     }
 
     /**

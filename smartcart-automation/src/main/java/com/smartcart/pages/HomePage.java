@@ -27,7 +27,23 @@ public class HomePage {
     private final String baseUrl;
 
     public HomePage(WebDriver driver) {
-        this(driver, System.getProperty("smartcart.url", DEFAULT_URL));
+        this(driver, resolveBaseUrl());
+    }
+
+    /**
+     * Resolves the SmartCart frontend URL from {@code -Dsmartcart.url},
+     * environment variable {@code SMARTCART_URL}, or {@link #DEFAULT_URL}.
+     */
+    public static String resolveBaseUrl() {
+        String sysProp = System.getProperty("smartcart.url", "").trim();
+        if (!sysProp.isBlank()) {
+            return sysProp;
+        }
+        String envVar = System.getenv("SMARTCART_URL");
+        if (envVar != null && !envVar.isBlank()) {
+            return envVar.trim();
+        }
+        return DEFAULT_URL;
     }
 
     public HomePage(WebDriver driver, String baseUrl) {

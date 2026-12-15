@@ -249,7 +249,7 @@ public class Main {
             homePage.open();
 
             if (!homePage.isAccessible()) {
-                throw new IllegalStateException("SmartCart homepage is not accessible at " + HomePage.DEFAULT_URL);
+                throw new IllegalStateException("SmartCart homepage is not accessible at " + HomePage.resolveBaseUrl());
             }
 
             ProductsPage productsPage = new ProductsPage(driver);
@@ -563,7 +563,14 @@ public class Main {
         System.out.println("localStorage['" + CartPage.CART_STORAGE_KEY + "']: " + localStorageJson);
         System.out.println("----------------------------------------------------");
         System.out.println();
-        System.out.println("Chrome browser kept open at http://localhost:5173/cart for manual inspection.");
+        String cartUrl = HomePage.resolveBaseUrl().replaceAll("/+$", "") + "/cart";
+        if (DriverManager.isRemoteExecution()) {
+            System.out.println("Remote Chrome session kept open at " + cartUrl + " (Selenium: "
+                    + DriverManager.getRemoteSeleniumUrl() + ").");
+            System.out.println("Open http://localhost:7900 in your browser to inspect the cart and manually complete checkout.");
+        } else {
+            System.out.println("Chrome browser kept open at " + cartUrl + " for manual inspection.");
+        }
         System.out.println("SHOPPING AUTOMATION COMPLETED SUCCESSFULLY.");
     }
 
