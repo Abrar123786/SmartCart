@@ -50,6 +50,18 @@ pipeline {
                 runCmd('mvn -B -f smartcart-automation/pom.xml test -Dgroups=unit')
             }
         }
+	
+	stage('Docker Diagnostics') {
+    steps {
+        bat '''
+            echo Checking Docker CLI...
+            where docker
+            docker --version
+            docker context ls
+            docker info
+        '''
+    }
+}
 
         stage('Docker Build') {
             steps {
