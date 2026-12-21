@@ -3,7 +3,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: smartcart-frontend
     ports:
       - "${FRONTEND_PORT:-3000}:80"
     healthcheck:
@@ -17,7 +16,6 @@ services:
 
   selenium-chrome:
     image: selenium/standalone-chrome:4.27.0
-    container_name: smartcart-selenium-chrome
     shm_size: "2gb"
     ports:
       - "4444:4444"
@@ -40,7 +38,6 @@ services:
     build:
       context: ./smartcart-automation
       dockerfile: Dockerfile
-    container_name: smartcart-automation
     depends_on:
       frontend:
         condition: service_healthy
