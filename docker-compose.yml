@@ -49,6 +49,11 @@ services:
     environment:
       - SELENIUM_REMOTE_URL=http://selenium-chrome:4444
       - SMARTCART_URL=http://frontend
+      - SHOPPING_LIST_PATH=/app/data/shopping-list.csv
+      - REPORT_OUTPUT_DIR=/app/reports
+    volumes:
+      - ./shopping-list.csv:/app/data/shopping-list.csv:ro
+      - ./reports:/app/reports
     stdin_open: true
     tty: true
     networks:

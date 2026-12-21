@@ -36,12 +36,17 @@ public class HomePage {
      */
     public static String resolveBaseUrl() {
         String sysProp = System.getProperty("smartcart.url", "").trim();
-        if (!sysProp.isBlank()) {
+        String envVar = System.getenv("SMARTCART_URL");
+        String trimmedEnv = envVar == null ? "" : envVar.trim();
+
+        if (!sysProp.isBlank() && !sysProp.equals(DEFAULT_URL)) {
             return sysProp;
         }
-        String envVar = System.getenv("SMARTCART_URL");
-        if (envVar != null && !envVar.isBlank()) {
-            return envVar.trim();
+        if (!trimmedEnv.isBlank()) {
+            return trimmedEnv;
+        }
+        if (!sysProp.isBlank()) {
+            return sysProp;
         }
         return DEFAULT_URL;
     }

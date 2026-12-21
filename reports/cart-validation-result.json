@@ -1,0 +1,18 @@
+{
+  "executionTimestamp": "2026-12-19 15:36:50",
+  "targetUrl": "http://frontend",
+  "overallPassed": true,
+  "totalRequestedProducts": 4,
+  "succeededProducts": 4,
+  "failedProducts": 0,
+  "persistenceVerified": true,
+  "cartSubtotal": 1263,
+  "deliveryCharge": 0,
+  "cartTotal": 1263,
+  "items": [
+    {"requestedProduct": "Atta", "mode": "BUDGET", "selectedProductId": "sc-122", "selectedProductName": "Patanjali Whole Wheat Chakki Atta", "brand": "PATANJALI", "unitPrice": 205, "expectedQuantity": 2, "actualQuantity": 2, "status": "SUCCESS", "message": "Selected because it had the lowest available price (Rs. 205)."},
+    {"requestedProduct": "Rice", "mode": "BALANCED", "selectedProductId": "sc-135", "selectedProductName": "India Gate Dubar Basmati Rice", "brand": "INDIA GATE", "unitPrice": 98, "expectedQuantity": 3, "actualQuantity": 3, "status": "SUCCESS", "message": "Best balanced rating-price score (91.26) combining customer rating (4.4/5) and price (Rs. 98)."},
+    {"requestedProduct": "Butter", "mode": "PREMIUM", "selectedProductId": "sc-009", "selectedProductName": "Amul Pasteurised Salted Butter", "brand": "AMUL", "unitPrice": 275, "expectedQuantity": 1, "actualQuantity": 1, "status": "SUCCESS", "message": "Selected because of its high rating (4.9/5) and competitive premium positioning (Smart Score: 98.40)."},
+    {"requestedProduct": "Oil", "mode": "BRAND", "selectedProductId": "sc-017", "selectedProductName": "Fortune Sunlite Refined Sunflower Oil", "brand": "FORTUNE", "unitPrice": 142, "expectedQuantity": 2, "actualQuantity": 2, "status": "SUCCESS", "message": "Matches preferred brand 'Fortune' and scored highest among matching products (Rating: 4.7/5, Price: Rs. 142, Smart Score: 96.40)."}
+  ]
+}

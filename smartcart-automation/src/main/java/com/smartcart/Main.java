@@ -2,16 +2,28 @@ package com.smartcart;
 
 import com.smartcart.driver.DriverManager;
 import com.smartcart.models.Product;
+import com.smartcart.models.ShoppingListItem;
 import com.smartcart.models.ShoppingMode;
 import com.smartcart.models.ShoppingPreferences;
 import com.smartcart.pages.CartPage;
 import com.smartcart.pages.CartPage.CartItem;
 import com.smartcart.pages.HomePage;
 import com.smartcart.pages.ProductsPage;
+import com.smartcart.services.CartValidationService;
+import com.smartcart.services.CartValidationService.CartValidationSummary;
+import com.smartcart.services.CartValidationService.ItemValidationResult;
+import com.smartcart.services.CartValidationService.SelectionAttempt;
+import com.smartcart.services.CsvShoppingListReader;
+import com.smartcart.services.HtmlReportGenerator;
 import com.smartcart.services.ProductSelectionService;
 import com.smartcart.services.ProductSelectionService.ScoredProduct;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -19,12 +31,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Scanner;
 import org.openqa.selenium.WebDriver;
+import org.openqa.selenium.json.Json;
 
 /**
- * Interactive entry point for SmartCart intelligent grocery shopping automation.
- * Collects dynamic product names, per-item quantities, and shopping mode preferences from the user,
- * executes Selenium browser automation across all four modes, verifies cart & localStorage persistence,
- * and leaves Chrome open on the Cart page for manual inspection.
+ * Entry point for SmartCart grocery shopping automation.
+ * Reads shopping requirements from shopping-list.csv by default (non-interactive for Docker/Jenkins),
+ * drives Selenium WebDriver across all four shopping modes, validates actual cart & localStorage
+ * persistence, and generates SmartCart-Automation-Report.html.
  */
 public class Main {
 
@@ -42,14 +55,266 @@ public class Main {
         }
     }
 
+    public static void main(String[] args) {
+        List<String> argList = args == null ? Collections.emptyList() : Arrays.asList(args);
+
+        if (argList.contains("--validate-only")) {
+            runCsvValidationOnly();
+            return;
+        }
+
+        int verifyIndex = argList.indexOf("--verify-report");
+        if (verifyIndex >= 0) {
+            String reportPath = (verifyIndex + 1 < argList.size())
+                    ? argList.get(verifyIndex + 1)
+                    : HtmlReportGenerator.resolveOutputDirectory()
+                            .resolve(HtmlReportGenerator.VALIDATION_JSON_FILENAME)
+                            .toString();
+            runReportVerification(Path.of(reportPath));
+            return;
+        }
+
+        if (argList.contains("--interactive")) {
+            runInteractiveMode();
+            return;
+        }
+
+        boolean deferValidationExit = argList.contains("--defer-validation-exit");
+        runCsvAutomation(deferValidationExit);
+    }
+
+    private static void runCsvValidationOnly() {
+        try {
+            Path csvPath = CsvShoppingListReader.resolveDefaultPath();
+            CsvShoppingListReader reader = new CsvShoppingListReader();
+            List<ShoppingListItem> items = reader.readAndValidate(csvPath);
+
+            System.out.println("CSV Input Validation PASSED: " + csvPath.toAbsolutePath());
+            for (int i = 0; i < items.size(); i++) {
+                ShoppingListItem item = items.get(i);
+                System.out.printf("  %d. %s | Qty: %d | Mode: %s%s%n",
+                        i + 1,
+                        item.getProduct(),
+                        item.getQuantity(),
+                        item.getMode().getDisplayName(),
+                        item.getBrand() != null ? " | Brand: " + item.getBrand() : "");
+            }
+        } catch (Exception ex) {
+            System.err.println("CSV Input Validation FAILED: " + ex.getMessage());
+            System.exit(1);
+        }
+    }
+
+    private static void runReportVerification(Path jsonReportPath) {
+        try {
+            if (!Files.exists(jsonReportPath)) {
+                throw new IllegalStateException("Validation result file not found: " + jsonReportPath.toAbsolutePath());
+            }
+            String jsonText = Files.readString(jsonReportPath, StandardCharsets.UTF_8);
+            Map<String, Object> report = new Json().toType(jsonText, Json.MAP_TYPE);
+
+            boolean overallPassed = Boolean.TRUE.equals(report.get("overallPassed"));
+            boolean persistenceVerified = Boolean.TRUE.equals(report.get("persistenceVerified"));
+            int totalRequested = ((Number) report.get("totalRequestedProducts")).intValue();
+            int succeeded = ((Number) report.get("succeededProducts")).intValue();
+            int failed = ((Number) report.get("failedProducts")).intValue();
+
+            System.out.println("====================================================");
+            System.out.println("             CART VALIDATION GATE");
+            System.out.println("====================================================");
+            System.out.printf("Requested: %d | Succeeded: %d | Failed: %d | Persistence: %s%n",
+                    totalRequested, succeeded, failed, persistenceVerified ? "VERIFIED" : "FAILED");
+
+            Object itemsObj = report.get("items");
+            if (itemsObj instanceof List<?> rawItems) {
+                for (Object rawItem : rawItems) {
+                    if (rawItem instanceof Map<?, ?> map) {
+                        System.out.printf(" - %s | Mode: %s | Expected: %s | Actual: %s | %s (%s)%n",
+                                map.get("requestedProduct"),
+                                map.get("mode"),
+                                map.get("expectedQuantity"),
+                                map.get("actualQuantity"),
+                                map.get("status"),
+                                map.get("message"));
+                    }
+                }
+            }
+
+            if (!overallPassed || failed > 0 || !persistenceVerified) {
+                System.err.println("CART VALIDATION FAILED: Pipeline marked as FAILURE.");
+                System.exit(1);
+            }
+
+            System.out.println("CART VALIDATION PASSED.");
+        } catch (Exception ex) {
+            System.err.println("Cart validation check failed: " + ex.getMessage());
+            System.exit(1);
+        }
+    }
+
+    private static void runCsvAutomation(boolean deferValidationExit) {
+        Path csvPath = CsvShoppingListReader.resolveDefaultPath();
+        CsvShoppingListReader reader = new CsvShoppingListReader();
+        List<ShoppingListItem> shoppingList;
+
+        try {
+            shoppingList = reader.readAndValidate(csvPath);
+        } catch (Exception ex) {
+            System.err.println("Failed to load shopping-list.csv: " + ex.getMessage());
+            System.exit(1);
+            return;
+        }
+
+        CartValidationSummary summary = executeCsvShoppingWorkflow(shoppingList, csvPath);
+        if (!deferValidationExit && !summary.isOverallPassed()) {
+            System.err.println("Cart validation FAILED (" + summary.getFailedProducts() + " failed product(s)).");
+            System.exit(1);
+        }
+        System.exit(0);
+    }
+
     /**
-     * Parses and validates a comma-separated list of product names.
-     * Rejects empty lists and blank entries between commas while deduplicating case-insensitively.
-     *
-     * @param rawInput comma-separated user input (e.g. "Atta, Rice, Cooking Oil, Sugar")
-     * @return ordered list of trimmed product names
-     * @throws IllegalArgumentException if input is empty or contains blank product names
+     * Executes the complete CSV-driven Selenium shopping, cart validation, and HTML reporting workflow.
      */
+    public static CartValidationSummary executeCsvShoppingWorkflow(
+            List<ShoppingListItem> shoppingList,
+            Path sourceCsvPath) {
+        ProductSelectionService selectionService = new ProductSelectionService();
+        CartValidationService validationService = new CartValidationService();
+        HtmlReportGenerator reportGenerator = new HtmlReportGenerator();
+
+        String baseUrl = HomePage.resolveBaseUrl();
+        Path reportDir = HtmlReportGenerator.resolveOutputDirectory();
+        WebDriver driver = null;
+
+        try {
+            printCsvBanner(shoppingList, sourceCsvPath, baseUrl);
+
+            driver = DriverManager.createChromeDriver(true);
+            HomePage homePage = new HomePage(driver, baseUrl);
+            homePage.open();
+
+            if (!homePage.isAccessible()) {
+                throw new IllegalStateException("SmartCart homepage is not accessible at " + baseUrl);
+            }
+
+            ProductsPage productsPage = new ProductsPage(driver);
+            List<SelectionAttempt> attempts = new ArrayList<>();
+            Map<String, Integer> expectedQtyById = new LinkedHashMap<>();
+
+            for (ShoppingListItem item : shoppingList) {
+                productsPage.searchProduct(item.getProduct());
+                List<Product> candidates = productsPage.getAllProducts();
+
+                if (candidates.isEmpty()) {
+                    String msg = "No matching products found on SmartCart for '" + item.getProduct() + "'.";
+                    System.out.println("UNAVAILABLE: " + msg);
+                    attempts.add(new SelectionAttempt(item, null, 0.0, "", msg));
+                    continue;
+                }
+
+                List<ScoredProduct> ranked = selectionService.rankProductsForMode(
+                        item.getMode(), candidates, item.getBrand());
+                printCsvComparisonSection(item, ranked);
+
+                Optional<ScoredProduct> winnerOpt = selectionService.selectProductForMode(
+                        item.getMode(), candidates, item.getBrand());
+
+                if (winnerOpt.isEmpty()) {
+                    String msg = (item.getMode() == ShoppingMode.BRAND)
+                            ? "No product from brand '" + item.getBrand() + "' available for '" + item.getProduct() + "'."
+                            : "No eligible in-stock product found for '" + item.getProduct() + "'.";
+                    System.out.println("UNAVAILABLE: " + msg);
+                    attempts.add(new SelectionAttempt(item, null, 0.0, "", msg));
+                    continue;
+                }
+
+                ScoredProduct winner = winnerOpt.get();
+                Product chosen = winner.getProduct();
+                printCsvSelectionReport(item, winner);
+
+                productsPage.addProductToCart(chosen.getId());
+                System.out.println("Adding to cart... SUCCESS");
+                System.out.println();
+
+                expectedQtyById.merge(chosen.getId(), item.getQuantity(), Integer::sum);
+                attempts.add(new SelectionAttempt(
+                        item, chosen, winner.getSmartScore(), winner.getSelectionReason(), ""));
+            }
+
+            List<CartItem> domItems = Collections.emptyList();
+            List<CartItem> storageItems = Collections.emptyList();
+            double subtotal = 0.0;
+            double deliveryCharge = 0.0;
+            double cartTotal = 0.0;
+            boolean refreshCompleted = false;
+
+            if (!expectedQtyById.isEmpty()) {
+                CartPage cartPage = productsPage.openCart();
+                for (Map.Entry<String, Integer> entry : expectedQtyById.entrySet()) {
+                    if (entry.getValue() > 1) {
+                        cartPage.updateItemQuantity(entry.getKey(), entry.getValue());
+                    }
+                }
+
+                cartPage.refreshAndWait();
+                refreshCompleted = true;
+
+                domItems = cartPage.getCartItems();
+                storageItems = cartPage.getCartItemsFromLocalStorage();
+                subtotal = cartPage.getSubtotal();
+                deliveryCharge = cartPage.getDeliveryCharge();
+                cartTotal = cartPage.getCartTotal();
+            }
+
+            CartValidationSummary summary = validationService.validate(
+                    baseUrl,
+                    attempts,
+                    domItems,
+                    storageItems,
+                    subtotal,
+                    deliveryCharge,
+                    cartTotal,
+                    refreshCompleted);
+
+            Path htmlReportPath = reportGenerator.writeReports(summary, reportDir);
+            printValidationSummary(summary, htmlReportPath);
+
+            if (!summary.isOverallPassed()) {
+                DriverManager.quitDriver(driver);
+            } else {
+                String cartUrl = baseUrl.replaceAll("/+$", "") + "/cart";
+                if (DriverManager.isRemoteExecution()) {
+                    System.out.println("Remote Chrome session kept open at " + cartUrl
+                            + " (noVNC: http://localhost:7900).");
+                } else {
+                    System.out.println("Chrome browser kept open at " + cartUrl + " for manual inspection.");
+                }
+            }
+            return summary;
+        } catch (Exception ex) {
+            System.err.println("SmartCart CSV automation failed: " + ex.getMessage());
+            ex.printStackTrace(System.err);
+            DriverManager.quitDriver(driver);
+            throw new IllegalStateException("SmartCart CSV automation failed: " + ex.getMessage(), ex);
+        }
+    }
+
+    private static void runInteractiveMode() {
+        Scanner scanner = new Scanner(System.in);
+        ShoppingPreferences preferences;
+        try {
+            preferences = promptForPreferences(scanner, System.out);
+        } catch (Exception ex) {
+            System.err.println("Startup input error: " + ex.getMessage());
+            System.exit(1);
+            return;
+        }
+        executeShoppingWorkflow(preferences);
+    }
+
+    // ==================== INTERACTIVE HELPERS (PRESERVED) ====================
+
     public static List<String> parseProductNames(String rawInput) {
         if (rawInput == null || rawInput.trim().isEmpty()) {
             throw new IllegalArgumentException(
@@ -74,12 +339,6 @@ public class Main {
         return List.copyOf(uniqueOrdered.values());
     }
 
-    /**
-     * Parses a quantity string and ensures it is a positive integer (>= 1).
-     *
-     * @param rawQuantity raw console input
-     * @return Optional containing the positive integer, or empty if invalid
-     */
     public static Optional<Integer> parsePositiveQuantity(String rawQuantity) {
         if (rawQuantity == null) {
             return Optional.empty();
@@ -96,16 +355,10 @@ public class Main {
         }
     }
 
-    /**
-     * Parses a raw menu choice string into a ShoppingMode (1-4 only).
-     */
     public static Optional<ShoppingMode> parseMenuChoice(String rawChoice) {
         return ShoppingMode.fromMenuInput(rawChoice);
     }
 
-    /**
-     * Prompts the user for comma-separated product names until valid input is entered.
-     */
     public static List<String> promptForProductNames(Scanner scanner, PrintStream out) {
         out.println("========== SMARTCART AUTOMATION ==========");
         out.println();
@@ -129,9 +382,6 @@ public class Main {
         }
     }
 
-    /**
-     * Prompts the user for a positive integer quantity for each requested product.
-     */
     public static Map<String, Integer> promptForProductQuantities(
             Scanner scanner,
             PrintStream out,
@@ -166,10 +416,6 @@ public class Main {
         return requirements;
     }
 
-    /**
-     * Displays the interactive shopping mode menu, validates choice (1-4) and optional brand input,
-     * and returns the selected {@link ShoppingPreferences} for the given requirements.
-     */
     public static ShoppingPreferences promptForModeAndPreferences(
             Scanner scanner,
             PrintStream out,
@@ -210,153 +456,111 @@ public class Main {
         return new ShoppingPreferences(selectedMode, preferredBrand, requirements);
     }
 
-    /**
-     * Collects dynamic product list, quantities, shopping mode, and optional preferred brand.
-     */
     public static ShoppingPreferences promptForPreferences(Scanner scanner, PrintStream out) {
         List<String> productNames = promptForProductNames(scanner, out);
         Map<String, Integer> requirements = promptForProductQuantities(scanner, out, productNames);
         return promptForModeAndPreferences(scanner, out, requirements);
     }
 
-    public static void main(String[] args) {
-        Scanner scanner = new Scanner(System.in);
-        ShoppingPreferences preferences;
-        try {
-            preferences = promptForPreferences(scanner, System.out);
-        } catch (Exception ex) {
-            System.err.println("Startup input error: " + ex.getMessage());
-            System.exit(1);
-            return;
+    public static void executeShoppingWorkflow(ShoppingPreferences preferences) {
+        List<ShoppingListItem> items = new ArrayList<>();
+        for (Map.Entry<String, Integer> entry : preferences.getProductRequirements().entrySet()) {
+            items.add(new ShoppingListItem(
+                    entry.getKey(),
+                    entry.getValue(),
+                    preferences.getMode(),
+                    preferences.getPreferredBrand()));
         }
-
-        executeShoppingWorkflow(preferences);
+        CartValidationSummary summary = executeCsvShoppingWorkflow(items, Path.of("interactive-input"));
+        if (!summary.isOverallPassed()) {
+            System.exit(1);
+        }
+        System.exit(0);
     }
 
-    /**
-     * Runs the complete Selenium shopping workflow for the given {@link ShoppingPreferences}.
-     */
-    public static void executeShoppingWorkflow(ShoppingPreferences preferences) {
-        ProductSelectionService selectionService = new ProductSelectionService();
-        WebDriver driver = null;
+    // ==================== REPORTING & LOGGING HELPERS ====================
 
-        try {
-            printWorkflowBanner(preferences);
-
-            // Launch Chrome with detach=true so Chrome remains open for manual inspection
-            driver = DriverManager.createChromeDriver(true);
-            HomePage homePage = new HomePage(driver);
-            homePage.open();
-
-            if (!homePage.isAccessible()) {
-                throw new IllegalStateException("SmartCart homepage is not accessible at " + HomePage.resolveBaseUrl());
-            }
-
-            ProductsPage productsPage = new ProductsPage(driver);
-            Map<String, Integer> selectedQuantitiesById = new LinkedHashMap<>();
-            List<String> unavailableProducts = new ArrayList<>();
-
-            for (Map.Entry<String, Integer> entry : preferences.getProductRequirements().entrySet()) {
-                String keyword = entry.getKey();
-                int requestedQty = entry.getValue();
-
-                productsPage.searchProduct(keyword);
-                List<Product> candidates = productsPage.getAllProducts();
-
-                if (candidates.isEmpty()) {
-                    System.out.println("----------------------------------------------------");
-                    System.out.println("PRODUCT UNAVAILABLE: " + keyword.toUpperCase(Locale.ROOT));
-                    System.out.println("----------------------------------------------------");
-                    System.out.println("No matching products were found on SmartCart for '" + keyword + "'.");
-                    System.out.println("Skipping '" + keyword + "' without substituting an unrelated product.");
-                    System.out.println();
-                    unavailableProducts.add(keyword + " (no matching results)");
-                    continue;
-                }
-
-                List<ScoredProduct> ranked = selectionService.rankProductsForMode(
-                        preferences.getMode(),
-                        candidates,
-                        preferences.getPreferredBrand());
-
-                printComparisonSection(keyword, preferences, ranked);
-
-                Optional<ScoredProduct> winnerOpt = selectionService.selectProductForMode(
-                        preferences.getMode(),
-                        candidates,
-                        preferences.getPreferredBrand());
-
-                if (winnerOpt.isEmpty()) {
-                    String skipMessage = (preferences.getMode() == ShoppingMode.BRAND)
-                            ? String.format(
-                                    "No product from preferred brand '%s' is available for '%s'. Skipping without substitution.",
-                                    preferences.getPreferredBrand(),
-                                    keyword)
-                            : String.format(
-                                    "Product '%s' is currently unavailable (out of stock or invalid). Skipping without substitution.",
-                                    keyword);
-                    System.out.println(skipMessage);
-                    System.out.println();
-                    unavailableProducts.add(keyword
-                            + (preferences.getMode() == ShoppingMode.BRAND
-                                    ? " (unavailable for brand '" + preferences.getPreferredBrand() + "')"
-                                    : " (unavailable / out of stock)"));
-                    continue;
-                }
-
-                ScoredProduct winner = winnerOpt.get();
-                Product chosen = winner.getProduct();
-
-                printSelectionReport(preferences, winner);
-
-                productsPage.addProductToCart(chosen.getId());
-                System.out.println("Adding to cart... SUCCESS");
-                System.out.println();
-
-                selectedQuantitiesById.merge(chosen.getId(), requestedQty, Integer::sum);
-            }
-
-            if (selectedQuantitiesById.isEmpty()) {
-                System.out.println("----------------------------------------------------");
-                System.out.println("No products from your shopping list were added to the cart.");
-                System.out.println("Unavailable / Skipped items: " + unavailableProducts);
-                System.out.println("----------------------------------------------------");
-                System.out.println("Chrome browser kept open at http://localhost:5173/ for inspection.");
-                System.exit(0);
-                return;
-            }
-
-            CartPage cartPage = productsPage.openCart();
-            for (Map.Entry<String, Integer> entry : selectedQuantitiesById.entrySet()) {
-                if (entry.getValue() > 1) {
-                    cartPage.updateItemQuantity(entry.getKey(), entry.getValue());
-                }
-            }
-
-            // Refresh cart page and verify DOM + localStorage persistence
-            cartPage.refreshAndWait();
-
-            List<CartItem> cartItems = cartPage.getCartItems();
-            double subtotal = cartPage.getSubtotal();
-            double deliveryCharge = cartPage.getDeliveryCharge();
-            double cartTotal = cartPage.getCartTotal();
-
-            verifyCartContents("DOM after refresh", selectedQuantitiesById, cartItems, subtotal, deliveryCharge, cartTotal);
-
-            String localStorageJson = cartPage.getCartLocalStorageJson();
-            List<CartItem> storedItems = cartPage.getCartItemsFromLocalStorage();
-            verifyLocalStorageContents(selectedQuantitiesById, storedItems, subtotal);
-
-            printFinalCartReport(preferences, cartItems, unavailableProducts, subtotal, deliveryCharge, cartTotal, localStorageJson);
-
-            // Keep detached Chrome open at http://localhost:5173/cart without clearing localStorage
-            System.exit(0);
-        } catch (Exception ex) {
-            System.err.println("SmartCart shopping automation failed: " + ex.getMessage());
-            ex.printStackTrace(System.err);
-            DriverManager.quitDriver(driver);
-            System.exit(1);
+    private static void printCsvBanner(
+            List<ShoppingListItem> shoppingList,
+            Path sourceCsvPath,
+            String baseUrl) {
+        System.out.println("====================================================");
+        System.out.println("             SMARTCART AUTOMATION (CSV)");
+        System.out.println("====================================================");
+        System.out.println("CSV Source: " + sourceCsvPath.toAbsolutePath());
+        System.out.println("Target Frontend: " + baseUrl);
+        System.out.println("Shopping Requirements (" + shoppingList.size() + "):");
+        for (int i = 0; i < shoppingList.size(); i++) {
+            ShoppingListItem item = shoppingList.get(i);
+            System.out.printf("  %d. %s - Qty: %d - Mode: %s%s%n",
+                    i + 1,
+                    item.getProduct(),
+                    item.getQuantity(),
+                    item.getMode().getDisplayName(),
+                    item.getBrand() != null ? " (" + item.getBrand() + ")" : "");
         }
+        System.out.println();
+    }
+
+    private static void printCsvComparisonSection(ShoppingListItem item, List<ScoredProduct> ranked) {
+        System.out.println("----------------------------------------------------");
+        System.out.println("PRODUCT COMPARISON: " + item.getProduct().toUpperCase(Locale.ROOT)
+                + " (" + item.getMode().getDisplayName() + " MODE)");
+        System.out.println("----------------------------------------------------");
+        if (ranked.isEmpty()) {
+            System.out.println("No matching eligible alternatives found.");
+            System.out.println();
+            return;
+        }
+        for (ScoredProduct scored : ranked) {
+            Product p = scored.getProduct();
+            System.out.printf(Locale.ROOT, " - %s (%s) | Brand: %s | Price: Rs. %s | Rating: %.1f | Score: %.2f%n",
+                    p.getName(), p.getId(), p.getBrand(), formatMoney(p.getPrice()),
+                    p.getRating(), scored.getSmartScore());
+        }
+        System.out.println();
+    }
+
+    private static void printCsvSelectionReport(ShoppingListItem item, ScoredProduct winner) {
+        Product p = winner.getProduct();
+        System.out.println("================================================");
+        System.out.println("             SHOPPING SELECTION REPORT");
+        System.out.println("================================================");
+        System.out.println("Mode: " + item.getMode().getDisplayName()
+                + (item.getBrand() != null ? " (" + item.getBrand() + ")" : ""));
+        System.out.println("Selected: " + p.getName() + " (ID: " + p.getId() + ")");
+        System.out.println("Brand: " + p.getBrand() + " | Price: Rs. " + formatMoney(p.getPrice())
+                + String.format(Locale.ROOT, " | Rating: %.1f/5 | Score: %.2f", p.getRating(), winner.getSmartScore()));
+        System.out.println("Reason: " + winner.getSelectionReason());
+        System.out.println("================================================");
+    }
+
+    private static void printValidationSummary(CartValidationSummary summary, Path htmlReportPath) {
+        System.out.println("====================================================");
+        System.out.println("             FINAL CART VALIDATION SUMMARY");
+        System.out.println("====================================================");
+        for (ItemValidationResult r : summary.getItemResults()) {
+            System.out.printf(" - %-14s | Expected: %2d | Actual: %2d | %-7s | %s (%s)%n",
+                    r.getRequestedProduct(),
+                    r.getExpectedQuantity(),
+                    r.getActualQuantity(),
+                    r.getStatus(),
+                    r.getSelectedProductName(),
+                    r.getMessage());
+        }
+        if (!summary.getCartErrors().isEmpty()) {
+            System.out.println("Cart Errors: " + summary.getCartErrors());
+        }
+        System.out.println("----------------------------------------------------");
+        System.out.println("Items Subtotal: Rs. " + formatMoney(summary.getCartSubtotal()));
+        System.out.println("Delivery Charges: "
+                + (summary.getDeliveryCharge() == 0.0 ? "FREE" : "Rs. " + formatMoney(summary.getDeliveryCharge())));
+        System.out.println("Grand Total: Rs. " + formatMoney(summary.getCartTotal()));
+        System.out.println("Refresh & localStorage Persistence: "
+                + (summary.isPersistenceVerified() ? "VERIFIED" : "FAILED"));
+        System.out.println("Overall Status: " + (summary.isOverallPassed() ? "PASSED" : "FAILED"));
+        System.out.println("HTML Report Generated: " + htmlReportPath.toAbsolutePath());
+        System.out.println("====================================================");
     }
 
     private static void printStartupMenu(PrintStream out) {
@@ -373,205 +577,6 @@ public class Main {
             out.println();
         }
         out.println("================================================");
-    }
-
-    private static void printWorkflowBanner(ShoppingPreferences preferences) {
-        System.out.println();
-        System.out.println("====================================================");
-        System.out.println("             SMARTCART AUTOMATION");
-        System.out.println("====================================================");
-        System.out.println("Active Mode: " + preferences.getMode().getDisplayName());
-        if (preferences.getMode() == ShoppingMode.BRAND) {
-            System.out.println("Preferred Brand: " + preferences.getPreferredBrand());
-        }
-        System.out.println();
-        System.out.println("Shopping Requirements:");
-        int idx = 1;
-        for (Map.Entry<String, Integer> entry : preferences.getProductRequirements().entrySet()) {
-            System.out.printf("%d. %s - Quantity: %d%n", idx++, entry.getKey(), entry.getValue());
-        }
-        System.out.println();
-    }
-
-    private static void printComparisonSection(
-            String keyword,
-            ShoppingPreferences preferences,
-            List<ScoredProduct> ranked) {
-        System.out.println("----------------------------------------------------");
-        System.out.println("PRODUCT COMPARISON: " + keyword.toUpperCase(Locale.ROOT)
-                + " (" + preferences.getMode().getDisplayName() + " MODE)");
-        System.out.println("----------------------------------------------------");
-        System.out.println();
-
-        if (ranked.isEmpty()) {
-            System.out.println("No matching eligible alternatives found.");
-            System.out.println();
-            return;
-        }
-
-        for (ScoredProduct scored : ranked) {
-            Product p = scored.getProduct();
-            System.out.println("Product: " + p.getName() + " (ID: " + p.getId() + ")");
-            System.out.println("Brand: " + p.getBrand() + " | Weight: " + p.getWeight());
-            System.out.println("Price: Rs. " + formatMoney(p.getPrice()));
-            System.out.printf(Locale.ROOT, "Rating: %.1f/5%n", p.getRating());
-            System.out.printf(Locale.ROOT, "Smart Score: %.2f%n", scored.getSmartScore());
-            System.out.println();
-        }
-    }
-
-    private static void printSelectionReport(ShoppingPreferences preferences, ScoredProduct winner) {
-        Product p = winner.getProduct();
-        System.out.println("================================================");
-        System.out.println("             SHOPPING SELECTION REPORT");
-        System.out.println("================================================");
-        System.out.println();
-        System.out.println("Shopping Mode: " + preferences.getMode().getDisplayName());
-        if (preferences.getMode() == ShoppingMode.BRAND) {
-            System.out.println("Preferred Brand: " + preferences.getPreferredBrand());
-        }
-        System.out.println();
-        System.out.println("Product: " + p.getName() + " (ID: " + p.getId() + ")");
-        System.out.println("Brand: " + p.getBrand());
-        System.out.println("Price: Rs. " + formatMoney(p.getPrice()));
-        System.out.printf(Locale.ROOT, "Rating: %.1f/5%n", p.getRating());
-        System.out.printf(Locale.ROOT, "Smart Score: %.2f%n", winner.getSmartScore());
-        System.out.println();
-        System.out.println("Selection Reason:");
-        System.out.println(winner.getSelectionReason());
-        System.out.println();
-        System.out.println("================================================");
-    }
-
-    private static void verifyCartContents(
-            String stage,
-            Map<String, Integer> expectedQuantities,
-            List<CartItem> actualItems,
-            double subtotal,
-            double deliveryCharge,
-            double cartTotal) {
-
-        if (actualItems.size() != expectedQuantities.size()) {
-            throw new IllegalStateException(String.format(
-                    "[%s] Cart product count mismatch. Expected %d distinct products, found %d.",
-                    stage, expectedQuantities.size(), actualItems.size()));
-        }
-
-        double computedSubtotal = 0.0;
-        for (CartItem item : actualItems) {
-            Integer expectedQty = expectedQuantities.get(item.getProductId());
-            if (expectedQty == null) {
-                throw new IllegalStateException(
-                        "[" + stage + "] Unexpected product in cart: " + item.getName() + " (" + item.getProductId() + ")");
-            }
-            if (item.getQuantity() != expectedQty) {
-                throw new IllegalStateException(String.format(
-                        "[%s] Quantity mismatch for %s: expected %d, actual %d.",
-                        stage, item.getName(), expectedQty, item.getQuantity()));
-            }
-            double expectedLineSubtotal = item.getUnitPrice() * item.getQuantity();
-            if (Math.abs(item.getSubtotal() - expectedLineSubtotal) > 0.01) {
-                throw new IllegalStateException(String.format(
-                        "[%s] Subtotal mismatch for %s: expected %.2f, actual %.2f.",
-                        stage, item.getName(), expectedLineSubtotal, item.getSubtotal()));
-            }
-            computedSubtotal += item.getSubtotal();
-        }
-
-        if (Math.abs(computedSubtotal - subtotal) > 0.01) {
-            throw new IllegalStateException(String.format(
-                    "[%s] Cart subtotal mismatch: computed %.2f vs DOM %.2f.",
-                    stage, computedSubtotal, subtotal));
-        }
-        if (Math.abs((subtotal + deliveryCharge) - cartTotal) > 0.01) {
-            throw new IllegalStateException(String.format(
-                    "[%s] Cart grand total mismatch: expected %.2f vs DOM %.2f.",
-                    stage, subtotal + deliveryCharge, cartTotal));
-        }
-    }
-
-    private static void verifyLocalStorageContents(
-            Map<String, Integer> expectedQuantities,
-            List<CartItem> storedItems,
-            double expectedSubtotal) {
-
-        if (storedItems.isEmpty()) {
-            throw new IllegalStateException("localStorage['smartcart_cart'] is empty!");
-        }
-        if (storedItems.size() != expectedQuantities.size()) {
-            throw new IllegalStateException(String.format(
-                    "localStorage product count mismatch. Expected %d, found %d.",
-                    expectedQuantities.size(), storedItems.size()));
-        }
-
-        double storedSubtotal = 0.0;
-        for (CartItem stored : storedItems) {
-            Integer expectedQty = expectedQuantities.get(stored.getProductId());
-            if (expectedQty == null) {
-                throw new IllegalStateException(
-                        "Unexpected product ID in localStorage: " + stored.getProductId());
-            }
-            if (stored.getQuantity() != expectedQty) {
-                throw new IllegalStateException(String.format(
-                        "localStorage quantity mismatch for %s: expected %d, found %d.",
-                        stored.getProductId(), expectedQty, stored.getQuantity()));
-            }
-            storedSubtotal += stored.getSubtotal();
-        }
-
-        if (Math.abs(storedSubtotal - expectedSubtotal) > 0.01) {
-            throw new IllegalStateException(String.format(
-                    "localStorage subtotal (%.2f) does not match cart subtotal (%.2f).",
-                    storedSubtotal, expectedSubtotal));
-        }
-    }
-
-    private static void printFinalCartReport(
-            ShoppingPreferences preferences,
-            List<CartItem> cartItems,
-            List<String> unavailableProducts,
-            double subtotal,
-            double deliveryCharge,
-            double cartTotal,
-            String localStorageJson) {
-        System.out.println("----------------------------------------------------");
-        System.out.println("FINAL SHOPPING CART (" + preferences.getMode().getDisplayName() + " MODE)");
-        System.out.println("----------------------------------------------------");
-        System.out.println();
-
-        int totalQuantity = 0;
-        for (int i = 0; i < cartItems.size(); i++) {
-            CartItem item = cartItems.get(i);
-            totalQuantity += item.getQuantity();
-            System.out.println((i + 1) + ". " + item.getName() + " (ID: " + item.getProductId() + ")");
-            System.out.println("   Quantity: " + item.getQuantity()
-                    + " | Unit Price: Rs. " + formatMoney(item.getUnitPrice())
-                    + " | Subtotal: Rs. " + formatMoney(item.getSubtotal()));
-            System.out.println();
-        }
-
-        if (!unavailableProducts.isEmpty()) {
-            System.out.println("Skipped / Unavailable Products: " + unavailableProducts);
-        }
-        System.out.println("----------------------------------------------------");
-        System.out.println("Total Products: " + cartItems.size());
-        System.out.println("Total Quantity: " + totalQuantity);
-        System.out.println("Items Subtotal: Rs. " + formatMoney(subtotal));
-        System.out.println("Delivery Charges: " + (deliveryCharge == 0.0 ? "FREE" : "Rs. " + formatMoney(deliveryCharge)));
-        System.out.println("Total Cart Value: Rs. " + formatMoney(cartTotal));
-        System.out.println("----------------------------------------------------");
-        System.out.println("localStorage['" + CartPage.CART_STORAGE_KEY + "']: " + localStorageJson);
-        System.out.println("----------------------------------------------------");
-        System.out.println();
-        String cartUrl = HomePage.resolveBaseUrl().replaceAll("/+$", "") + "/cart";
-        if (DriverManager.isRemoteExecution()) {
-            System.out.println("Remote Chrome session kept open at " + cartUrl + " (Selenium: "
-                    + DriverManager.getRemoteSeleniumUrl() + ").");
-            System.out.println("Open http://localhost:7900 in your browser to inspect the cart and manually complete checkout.");
-        } else {
-            System.out.println("Chrome browser kept open at " + cartUrl + " for manual inspection.");
-        }
-        System.out.println("SHOPPING AUTOMATION COMPLETED SUCCESSFULLY.");
     }
 
     private static String formatMoney(double value) {

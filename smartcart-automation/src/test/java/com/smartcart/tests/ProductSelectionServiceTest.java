@@ -27,12 +27,12 @@ public class ProductSelectionServiceTest {
 
     private ProductSelectionService service;
 
-    @BeforeMethod
+    @BeforeMethod(alwaysRun = true)
     public void setUp() {
         service = new ProductSelectionService();
     }
 
-    @Test(description = "Scenario 1: Premium mode prioritizes highly rated products with 80/20 weighting")
+    @Test(groups = "unit", description = "Scenario 1: Premium mode prioritizes highly rated products with 80/20 weighting")
     public void testPremiumModePrioritizesHighlyRatedProducts() {
         // High rating + mid-high price vs mediocre rating + highest price vs cheap low rating
         Product topRatedPremium = new Product("p1", "Royal Gold Atta", "Brand A", 290, 320, 4.9, 2000, "5 kg");
@@ -50,7 +50,7 @@ public class ProductSelectionServiceTest {
         Assert.assertTrue(selected.get().getSelectionReason().toLowerCase().contains("rating"));
     }
 
-    @Test(description = "Scenario 2: Budget mode selects cheapest product regardless of rating")
+    @Test(groups = "unit", description = "Scenario 2: Budget mode selects cheapest product regardless of rating")
     public void testBudgetModeSelectsCheapestProductRegardlessOfRating() {
         Product cheapestLowRating = new Product("p1", "Economy Rice", "Brand A", 95, 110, 3.5, 90, "1 kg");
         Product pricierTopRating = new Product("p2", "Royal Rice", "Brand B", 180, 210, 4.9, 5000, "1 kg");
@@ -64,7 +64,7 @@ public class ProductSelectionServiceTest {
         Assert.assertTrue(selected.get().getSelectionReason().toLowerCase().contains("lowest"));
     }
 
-    @Test(description = "Scenario 3 & 4: Brand mode filters strictly by brand and matches case-insensitively with trimming")
+    @Test(groups = "unit", description = "Scenario 3 & 4: Brand mode filters strictly by brand and matches case-insensitively with trimming")
     public void testBrandModeFiltersAndMatchesCaseInsensitively() {
         Product fortuneAtta = new Product("p1", "Fortune Chakki Atta", "FORTUNE", 229, 270, 4.6, 3000, "5 kg");
         Product aashirvaadAtta = new Product("p2", "Aashirvaad Atta", "AASHIRVAAD", 245, 285, 4.9, 6000, "5 kg");
@@ -80,7 +80,7 @@ public class ProductSelectionServiceTest {
         Assert.assertTrue(selected.get().getSelectionReason().toLowerCase().contains("fortune"));
     }
 
-    @Test(description = "Scenario 5: Brand mode returns empty when requested brand is unavailable (never selects another brand)")
+    @Test(groups = "unit", description = "Scenario 5: Brand mode returns empty when requested brand is unavailable (never selects another brand)")
     public void testBrandModeHandlesUnavailableBrand() {
         Product amulMilk = new Product("p1", "Amul Taaza", "AMUL", 72, 76, 4.9, 4000, "1 L");
         Product nandiniMilk = new Product("p2", "Nandini Goodlife", "NANDINI", 64, 70, 4.6, 2000, "1 L");
@@ -94,7 +94,7 @@ public class ProductSelectionServiceTest {
         Assert.assertTrue(blankBrand.isEmpty(), "Blank brand preference must return empty.");
     }
 
-    @Test(description = "Scenario 6: Out-of-stock products are excluded across all modes")
+    @Test(groups = "unit", description = "Scenario 6: Out-of-stock products are excluded across all modes")
     public void testOutOfStockProductsExcluded() {
         Product outOfStockCheapTopRated = new Product("p1", "Out Stock Tea", "Tata", 50, 80, 4.9, 999, "500 g", false);
         Product inStockOption = new Product("p2", "In Stock Tea", "Tata", 115, 135, 4.6, 500, "500 g", true);
@@ -107,7 +107,7 @@ public class ProductSelectionServiceTest {
         Assert.assertEquals(service.selectBalancedProduct(candidates).orElseThrow().getProduct().getId(), "p2");
     }
 
-    @Test(description = "Scenario 7 & 8: Equal prices use higher rating tie-breaker and never divide by zero")
+    @Test(groups = "unit", description = "Scenario 7 & 8: Equal prices use higher rating tie-breaker and never divide by zero")
     public void testIdenticalAndEqualPricesAcrossModes() {
         Product lowerRated = new Product("p1", "Sugar One", "Trust", 55, 65, 4.1, 100, "1 kg");
         Product higherRated = new Product("p2", "Sugar Two", "Madhur", 55, 65, 4.8, 300, "1 kg");
@@ -122,7 +122,7 @@ public class ProductSelectionServiceTest {
         }
     }
 
-    @Test(description = "Scenario 9 & 10: Empty, null, invalid price, and missing rating products are handled safely")
+    @Test(groups = "unit", description = "Scenario 9 & 10: Empty, null, invalid price, and missing rating products are handled safely")
     public void testEmptyNullAndInvalidProducts() {
         Assert.assertTrue(service.selectPremiumProduct(null).isEmpty());
         Assert.assertTrue(service.selectBudgetProduct(Collections.emptyList()).isEmpty());
@@ -142,7 +142,7 @@ public class ProductSelectionServiceTest {
         Assert.assertEquals(result.get().getRatingScore(), 0.0, 0.001);
     }
 
-    @Test(description = "Scenario 11: Balanced mode retains existing 60/40 rating-price scoring and tie-breakers")
+    @Test(groups = "unit", description = "Scenario 11: Balanced mode retains existing 60/40 rating-price scoring and tie-breakers")
     public void testBalancedModeRetainsExistingBehavior() {
         Product expensiveHighRating = new Product("p1", "Brand A Atta", "Brand A", 300, 340, 4.9, 1000, "5 kg");
         Product balancedBestValue = new Product("p2", "Brand B Atta", "Brand B", 220, 260, 4.7, 900, "5 kg");
@@ -158,7 +158,7 @@ public class ProductSelectionServiceTest {
                 .orElseThrow().getId(), "p2");
     }
 
-    @Test(description = "Scenario 12: Invalid console menu selections and empty brand names are rejected")
+    @Test(groups = "unit", description = "Scenario 12: Invalid console menu selections and empty brand names are rejected")
     public void testConsoleMenuInputValidation() {
         Assert.assertTrue(Main.parseMenuChoice(null).isEmpty());
         Assert.assertTrue(Main.parseMenuChoice("").isEmpty());
@@ -187,7 +187,7 @@ public class ProductSelectionServiceTest {
         Assert.assertEquals(prefs.getProductRequirements().get("Milk"), Integer.valueOf(2));
     }
 
-    @Test(description = "Scenario 13: Dynamic product list parsing and quantity validation handle invalid inputs cleanly")
+    @Test(groups = "unit", description = "Scenario 13: Dynamic product list parsing and quantity validation handle invalid inputs cleanly")
     public void testDynamicProductListAndQuantityInputValidation() {
         // Direct parsing checks
         Assert.assertEquals(

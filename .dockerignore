@@ -22,6 +22,9 @@ smartcart-automation/.settings
 .settings
 
 # Temporary files, OS artifacts, and logs
+scripts/
+reports/
+SmartCart-Automation-Report.html
 *.log
 npm-debug.log*
 yarn-debug.log*
