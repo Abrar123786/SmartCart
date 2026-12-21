@@ -51,13 +51,13 @@ pipeline {
             }
         }
 	
-	stage('Docker Diagnostics') {
+stage('Docker Diagnostics') {
     steps {
         bat '''
-            echo Checking Docker CLI...
+            echo Checking Docker...
             where docker
             docker --version
-            docker context ls
+            docker compose version
             docker info
         '''
     }
