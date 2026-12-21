@@ -17,7 +17,6 @@ WORKDIR /app
 COPY --from=builder /app/target/classes /app/classes
 COPY --from=builder /app/target/dependency /app/libs
 
-# Create writable report directory
-RUN mkdir -p /app/reports && chmod 777 /app/reports
+RUN mkdir -p /app/reports
 
 ENTRYPOINT ["java", "-Dfile.encoding=UTF-8", "-cp", "/app/classes:/app/libs/*", "com.smartcart.Main"]

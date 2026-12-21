@@ -9,6 +9,7 @@ pipeline {
 
     environment {
         COMPOSE_PROJECT_NAME = "smartcart-${env.BUILD_NUMBER}"
+        AUTOMATION_CONTAINER = "smartcart-automation-${env.BUILD_NUMBER}"
         FRONTEND_PORT = "${env.FRONTEND_PORT ?: '3080'}"
         MAVEN_BATCH_OPTS = "-B"
         REPORT_FILE = "SmartCart-Automation-Report.html"
@@ -50,29 +51,26 @@ pipeline {
                 runCmd('mvn -B -f smartcart-automation/pom.xml test -Dgroups=unit')
             }
         }
-	
-stage('Docker Diagnostics') {
-    steps {
-        bat '''
-            echo Checking Docker...
-            where docker
-            docker --version
-            docker compose version
-            docker info
-        '''
-    }
-}
+
+        stage('Docker Diagnostics') {
+            steps {
+                echo '=== Stage 6: Docker Diagnostics ==='
+                runCmd('docker --version')
+                runCmd('docker compose version')
+                runCmd('docker info --format "Server={{.ServerVersion}} OS={{.OperatingSystem}}"')
+            }
+        }
 
         stage('Docker Build') {
             steps {
-                echo '=== Stage 6: Docker Build ==='
+                echo '=== Stage 7: Docker Build ==='
                 runCmd('docker compose build')
             }
         }
 
         stage('Start Services') {
             steps {
-                echo '=== Stage 7: Start Services ==='
+                echo '=== Stage 8: Start Services ==='
                 script {
                     if (isUnix()) {
                         sh 'mkdir -p reports'
@@ -87,33 +85,55 @@ stage('Docker Diagnostics') {
 
         stage('Shopping Automation') {
             steps {
-                echo '=== Stage 8: Shopping Automation (CSV-driven) ==='
-                runCmd('docker compose run --rm -T automation --defer-validation-exit')
+                echo '=== Stage 9: Shopping Automation (CSV-driven) ==='
+                script {
+                    if (isUnix()) {
+                        sh """
+                          docker rm -f "${env.AUTOMATION_CONTAINER}" >/dev/null 2>&1 || true
+                          docker compose run --name "${env.AUTOMATION_CONTAINER}" -T automation --defer-validation-exit
+                          rm -f reports/SmartCart-Automation-Report.html reports/cart-validation-result.json "${env.REPORT_FILE}"
+                          docker cp "${env.AUTOMATION_CONTAINER}:/app/reports/SmartCart-Automation-Report.html" reports/SmartCart-Automation-Report.html
+                          docker cp "${env.AUTOMATION_CONTAINER}:/app/reports/cart-validation-result.json" reports/cart-validation-result.json
+                        """
+                    } else {
+                        bat """
+                          docker rm -f "${env.AUTOMATION_CONTAINER}" >nul 2>&1 || ver >nul
+                          docker compose run --name "${env.AUTOMATION_CONTAINER}" -T automation --defer-validation-exit || exit /b 1
+                          if exist reports\\SmartCart-Automation-Report.html del /F /Q reports\\SmartCart-Automation-Report.html
+                          if exist reports\\cart-validation-result.json del /F /Q reports\\cart-validation-result.json
+                          if exist "${env.REPORT_FILE}" del /F /Q "${env.REPORT_FILE}"
+                          docker cp "${env.AUTOMATION_CONTAINER}:/app/reports/SmartCart-Automation-Report.html" reports\\SmartCart-Automation-Report.html || exit /b 1
+                          docker cp "${env.AUTOMATION_CONTAINER}:/app/reports/cart-validation-result.json" reports\\cart-validation-result.json || exit /b 1
+                        """
+                    }
+                }
             }
         }
 
         stage('Cart Validation') {
             steps {
-                echo '=== Stage 9: Cart Validation ==='
+                echo '=== Stage 10: Cart Validation ==='
                 runCmd('docker compose run --rm -T --no-deps automation --verify-report /app/reports/cart-validation-result.json')
             }
         }
 
         stage('Report Generation') {
             steps {
-                echo '=== Stage 10: Report Generation ==='
+                echo '=== Stage 11: Report Generation ==='
                 script {
                     if (isUnix()) {
                         sh '''
                           cp reports/SmartCart-Automation-Report.html SmartCart-Automation-Report.html
                           test -s SmartCart-Automation-Report.html
-                          echo "Report ready: SmartCart-Automation-Report.html"
+                          test -s reports/cart-validation-result.json
+                          echo "Reports verified in workspace: SmartCart-Automation-Report.html and reports/cart-validation-result.json"
                         '''
                     } else {
                         bat '''
-                          copy /Y reports\\SmartCart-Automation-Report.html SmartCart-Automation-Report.html
+                          copy /Y reports\\SmartCart-Automation-Report.html SmartCart-Automation-Report.html || exit /b 1
                           if not exist SmartCart-Automation-Report.html exit /b 1
-                          echo Report ready: SmartCart-Automation-Report.html
+                          if not exist reports\\cart-validation-result.json exit /b 1
+                          echo Reports verified in workspace: SmartCart-Automation-Report.html and reports\\cart-validation-result.json
                         '''
                     }
                 }
@@ -123,23 +143,41 @@ stage('Docker Diagnostics') {
 
     post {
         always {
-            echo '=== Post-Build: Archiving Report & Cleaning Up Containers ==='
+            echo '=== Post-Build: Archiving Reports & Cleaning Up Containers ==='
             script {
-                if (fileExists('reports/SmartCart-Automation-Report.html') && !fileExists('SmartCart-Automation-Report.html')) {
-                    if (isUnix()) {
-                        sh 'cp reports/SmartCart-Automation-Report.html SmartCart-Automation-Report.html || true'
-                    } else {
-                        bat 'copy /Y reports\\SmartCart-Automation-Report.html SmartCart-Automation-Report.html || ver > nul'
-                    }
+                if (isUnix()) {
+                    sh """
+                      if [ ! -f reports/SmartCart-Automation-Report.html ]; then
+                        docker cp "${env.AUTOMATION_CONTAINER}:/app/reports/SmartCart-Automation-Report.html" reports/SmartCart-Automation-Report.html >/dev/null 2>&1 || true
+                      fi
+                      if [ ! -f reports/cart-validation-result.json ]; then
+                        docker cp "${env.AUTOMATION_CONTAINER}:/app/reports/cart-validation-result.json" reports/cart-validation-result.json >/dev/null 2>&1 || true
+                      fi
+                      if [ -f reports/SmartCart-Automation-Report.html ] && [ ! -f "${env.REPORT_FILE}" ]; then
+                        cp reports/SmartCart-Automation-Report.html "${env.REPORT_FILE}" || true
+                      fi
+                    """
+                } else {
+                    bat """
+                      if not exist reports\\SmartCart-Automation-Report.html docker cp "${env.AUTOMATION_CONTAINER}:/app/reports/SmartCart-Automation-Report.html" reports\\SmartCart-Automation-Report.html >nul 2>&1 || ver >nul
+                      if not exist reports\\cart-validation-result.json docker cp "${env.AUTOMATION_CONTAINER}:/app/reports/cart-validation-result.json" reports\\cart-validation-result.json >nul 2>&1 || ver >nul
+                      if exist reports\\SmartCart-Automation-Report.html if not exist "${env.REPORT_FILE}" copy /Y reports\\SmartCart-Automation-Report.html "${env.REPORT_FILE}" >nul 2>&1
+                    """
                 }
             }
             archiveArtifacts artifacts: 'SmartCart-Automation-Report.html, reports/*', allowEmptyArchive: true, fingerprint: true
             junit allowEmptyResults: true, testResults: 'smartcart-automation/target/surefire-reports/junitreports/*.xml'
             script {
                 if (isUnix()) {
-                    sh 'docker compose down --remove-orphans || true'
+                    sh """
+                      docker rm -f "${env.AUTOMATION_CONTAINER}" >/dev/null 2>&1 || true
+                      docker compose down -v --remove-orphans || true
+                    """
                 } else {
-                    bat 'docker compose down --remove-orphans & exit /b 0'
+                    bat """
+                      docker rm -f "${env.AUTOMATION_CONTAINER}" >nul 2>&1 || ver >nul
+                      docker compose down -v --remove-orphans & exit /b 0
+                    """
                 }
             }
         }

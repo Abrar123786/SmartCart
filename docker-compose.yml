@@ -18,8 +18,8 @@ services:
     image: selenium/standalone-chrome:4.27.0
     shm_size: "2gb"
     ports:
-      - "4444:4444"
-      - "7900:7900"
+      - "${SELENIUM_PORT:-4444}:4444"
+      - "${VNC_PORT:-7900}:7900"
     environment:
       - SE_VNC_NO_PASSWORD=1
       - SE_NODE_SESSION_TIMEOUT=1800
@@ -50,11 +50,14 @@ services:
       - REPORT_OUTPUT_DIR=/app/reports
     volumes:
       - ./shopping-list.csv:/app/data/shopping-list.csv:ro
-      - ./reports:/app/reports
+      - smartcart_reports:/app/reports
     stdin_open: true
     tty: true
     networks:
       - smartcart-network
+
+volumes:
+  smartcart_reports:
 
 networks:
   smartcart-network:
